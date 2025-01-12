@@ -1,0 +1,401 @@
+<html><head><base href="." /></head>
+<style>
+  body {
+    margin: 0;
+    overflow: hidden;
+    background: #0a0a2a;
+    font-family: 'Arial', sans-serif;
+    color: #fff;
+  }
+  
+  #canvas {
+    width: 100vw;
+    height: 100vh;
+  }
+
+  .hud {
+    position: fixed;
+    padding: 20px;
+    pointer-events: none;
+  }
+
+  .score {
+    top: 0;
+    left: 0;
+    font-size: 24px;
+    color: #ffd700;
+    text-shadow: 0 0 10px rgba(255, 215, 0, 0.5);
+  }
+
+  .upgrade-container {
+    display: none;
+    position: fixed;
+    top: 50%;
+    left: 50%;
+    transform: translate(-50%, -50%);
+    background: rgba(0, 0, 20, 0.9);
+    padding: 20px;
+    border-radius: 10px;
+    border: 2px solid #4a4a8a;
+    pointer-events: all;
+  }
+
+  .upgrade-option {
+    margin: 10px;
+    padding: 15px;
+    background: #2a2a4a;
+    border: none;
+    border-radius: 5px;
+    color: #fff;
+    cursor: pointer;
+    transition: all 0.3s;
+  }
+
+  .upgrade-option:hover {
+    background: #3a3a6a;
+    transform: scale(1.05);
+  }
+</style>
+
+<div class="hud score">Moonlight: <span id="score">0</span></div>
+<div class="upgrade-container" id="upgradeContainer">
+  <h2>Choose an Upgrade</h2>
+  <button class="upgrade-option" id="upgrade1"></button>
+  <button class="upgrade-option" id="upgrade2"></button>
+</div>
+<canvas id="canvas"></canvas>
+
+<script type="module">
+const canvas = document.getElementById('canvas');
+const ctx = canvas.getContext('2d');
+const scoreElement = document.getElementById('score');
+const upgradeContainer = document.getElementById('upgradeContainer');
+
+// Set canvas size
+function resizeCanvas() {
+  canvas.width = window.innerWidth;
+  canvas.height = window.innerHeight;
+}
+resizeCanvas();
+window.addEventListener('resize', resizeCanvas);
+
+// Game state
+const state = {
+  score: 0,
+  windStreams: [],
+  clouds: [],
+  moon: {
+    x: canvas.width * 0.8,
+    y: canvas.height * 0.3,
+    radius: 40
+  },
+  mouseDown: false,
+  mousePos: { x: 0, y: 0 },
+  lastMousePos: { x: 0, y: 0 },
+  upgrades: [],
+  gameOver: false
+};
+
+// Available upgrades
+const availableUpgrades = [
+  {
+    name: "Mini Moons",
+    description: "Create temporary illuminating moons",
+    apply: () => {
+      state.upgrades.push({
+        type: "miniMoons",
+        moons: []
+      });
+    }
+  },
+  {
+    name: "Cloud Splitter",
+    description: "Clouds split when passing through moon",
+    apply: () => {
+      state.upgrades.push({
+        type: "cloudSplitter"
+      });
+    }
+  },
+  {
+    name: "Shooting Stars",
+    description: "Transform storm clouds into shooting stars",
+    apply: () => {
+      state.upgrades.push({
+        type: "shootingStars",
+        stars: []
+      });
+    }
+  },
+  {
+    name: "Constellation Bounds",
+    description: "Create temporary cloud barriers",
+    apply: () => {
+      state.upgrades.push({
+        type: "constellations",
+        lines: []
+      });
+    }
+  }
+];
+
+// Cloud class
+class Cloud {
+  constructor(x, y, isStorm = false) {
+    this.x = x;
+    this.y = y;
+    this.radius = Math.random() * 20 + 20;
+    this.velocity = { x: 0, y: 0 };
+    this.isStorm = isStorm;
+    this.opacity = 1;
+  }
+
+  update() {
+    this.x += this.velocity.x;
+    this.y += this.velocity.y;
+    
+    // Apply wind forces
+    state.windStreams.forEach(stream => {
+      const dx = stream.x - this.x;
+      const dy = stream.y - this.y;
+      const distance = Math.sqrt(dx * dx + dy * dy);
+      if (distance < stream.radius) {
+        this.velocity.x += dx / distance * 0.1;
+        this.velocity.y += dy / distance * 0.1;
+      }
+    });
+
+    // Damping
+    this.velocity.x *= 0.99;
+    this.velocity.y *= 0.99;
+  }
+
+  draw() {
+    ctx.beginPath();
+    ctx.fillStyle = this.isStorm ? 
+      `rgba(50, 50, 70, ${this.opacity})` : 
+      `rgba(255, 255, 255, ${this.opacity})`;
+    ctx.arc(this.x, this.y, this.radius, 0, Math.PI * 2);
+    ctx.fill();
+  }
+}
+
+// Game loop
+function gameLoop() {
+  if (state.gameOver) return;
+  
+  ctx.clearRect(0, 0, canvas.width, canvas.height);
+  
+  // Draw starry background
+  drawStars();
+  
+  // Draw moon
+  drawMoon();
+  
+  // Update and draw clouds
+  updateClouds();
+  
+  // Update wind streams
+  updateWindStreams();
+  
+  // Check for cloud-moon collisions
+  checkCloudMoonCollisions();
+  
+  // Spawn new clouds
+  if (Math.random() < 0.02) {
+    spawnCloud();
+  }
+  
+  // Update score display
+  scoreElement.textContent = state.score;
+  
+  requestAnimationFrame(gameLoop);
+}
+
+function drawStars() {
+  for (let i = 0; i < 100; i++) {
+    const x = Math.random() * canvas.width;
+    const y = Math.random() * canvas.height;
+    const radius = Math.random();
+    ctx.beginPath();
+    ctx.fillStyle = `rgba(255, 255, 255, ${Math.random()})`;
+    ctx.arc(x, y, radius, 0, Math.PI * 2);
+    ctx.fill();
+  }
+}
+
+function drawMoon() {
+  ctx.beginPath();
+  ctx.fillStyle = '#ffffd0';
+  ctx.arc(state.moon.x, state.moon.y, state.moon.radius, 0, Math.PI * 2);
+  ctx.fill();
+  
+  // Moon glow
+  const gradient = ctx.createRadialGradient(
+    state.moon.x, state.moon.y, state.moon.radius,
+    state.moon.x, state.moon.y, state.moon.radius * 2
+  );
+  gradient.addColorStop(0, 'rgba(255, 255, 208, 0.2)');
+  gradient.addColorStop(1, 'rgba(255, 255, 208, 0)');
+  ctx.fillStyle = gradient;
+  ctx.arc(state.moon.x, state.moon.y, state.moon.radius * 2, 0, Math.PI * 2);
+  ctx.fill();
+}
+
+function updateClouds() {
+  state.clouds.forEach((cloud, index) => {
+    cloud.update();
+    cloud.draw();
+    
+    // Remove clouds that go off screen
+    if (cloud.x < -50 || cloud.x > canvas.width + 50 ||
+        cloud.y < -50 || cloud.y > canvas.height + 50) {
+      state.clouds.splice(index, 1);
+    }
+  });
+}
+
+function updateWindStreams() {
+  if (state.mouseDown) {
+    const dx = state.mousePos.x - state.lastMousePos.x;
+    const dy = state.mousePos.y - state.lastMousePos.y;
+    state.windStreams.push({
+      x: state.mousePos.x,
+      y: state.mousePos.y,
+      radius: 50,
+      life: 60
+    });
+  }
+  
+  state.windStreams.forEach((stream, index) => {
+    stream.life--;
+    if (stream.life <= 0) {
+      state.windStreams.splice(index, 1);
+    } else {
+      ctx.beginPath();
+      ctx.strokeStyle = `rgba(255, 255, 255, ${stream.life / 60})`;
+      ctx.arc(stream.x, stream.y, stream.radius, 0, Math.PI * 2);
+      ctx.stroke();
+    }
+  });
+}
+
+function spawnCloud() {
+  const side = Math.floor(Math.random() * 4);
+  let x, y;
+  
+  switch(side) {
+    case 0: // top
+      x = Math.random() * canvas.width;
+      y = -50;
+      break;
+    case 1: // right
+      x = canvas.width + 50;
+      y = Math.random() * canvas.height;
+      break;
+    case 2: // bottom
+      x = Math.random() * canvas.width;
+      y = canvas.height + 50;
+      break;
+    case 3: // left
+      x = -50;
+      y = Math.random() * canvas.height;
+      break;
+  }
+  
+  const isStorm = Math.random() < 0.2;
+  state.clouds.push(new Cloud(x, y, isStorm));
+}
+
+function checkCloudMoonCollisions() {
+  state.clouds.forEach((cloud, index) => {
+    const dx = cloud.x - state.moon.x;
+    const dy = cloud.y - state.moon.y;
+    const distance = Math.sqrt(dx * dx + dy * dy);
+    
+    if (distance < state.moon.radius + cloud.radius) {
+      if (cloud.isStorm) {
+        state.gameOver = true;
+        showGameOver();
+      } else {
+        state.score += 10;
+        state.clouds.splice(index, 1);
+        checkUpgradeThreshold();
+      }
+    }
+  });
+}
+
+function showUpgradeOptions() {
+  const options = getRandomUpgrades(2);
+  upgradeContainer.style.display = 'block';
+  
+  document.getElementById('upgrade1').textContent = options[0].description;
+  document.getElementById('upgrade2').textContent = options[1].description;
+  
+  document.getElementById('upgrade1').onclick = () => {
+    options[0].apply();
+    upgradeContainer.style.display = 'none';
+  };
+  
+  document.getElementById('upgrade2').onclick = () => {
+    options[1].apply();
+    upgradeContainer.style.display = 'none';
+  };
+}
+
+function getRandomUpgrades(count) {
+  const shuffled = availableUpgrades.sort(() => 0.5 - Math.random());
+  return shuffled.slice(0, count);
+}
+
+function checkUpgradeThreshold() {
+  if (state.score % 100 === 0) {
+    showUpgradeOptions();
+  }
+}
+
+function showGameOver() {
+  ctx.fillStyle = 'rgba(0, 0, 0, 0.7)';
+  ctx.fillRect(0, 0, canvas.width, canvas.height);
+  
+  ctx.fillStyle = '#fff';
+  ctx.font = '48px Arial';
+  ctx.textAlign = 'center';
+  ctx.fillText('Game Over', canvas.width/2, canvas.height/2);
+  ctx.font = '24px Arial';
+  ctx.fillText('Click to restart', canvas.width/2, canvas.height/2 + 50);
+  
+  canvas.onclick = restartGame;
+}
+
+function restartGame() {
+  state.score = 0;
+  state.clouds = [];
+  state.windStreams = [];
+  state.upgrades = [];
+  state.gameOver = false;
+  canvas.onclick = null;
+  gameLoop();
+}
+
+// Event listeners
+canvas.addEventListener('mousedown', (e) => {
+  state.mouseDown = true;
+  state.mousePos = { x: e.clientX, y: e.clientY };
+  state.lastMousePos = { x: e.clientX, y: e.clientY };
+});
+
+canvas.addEventListener('mousemove', (e) => {
+  state.lastMousePos = {...state.mousePos};
+  state.mousePos = { x: e.clientX, y: e.clientY };
+});
+
+canvas.addEventListener('mouseup', () => {
+  state.mouseDown = false;
+});
+
+// Start game
+gameLoop();
+</script>
+</html><script defer src="https://static.cloudflareinsights.com/beacon.min.js/v8c78df7c7c0f484497ecbca7046644da1771523124516" integrity="sha512-8DS7rgIrAmghBFwoOTujcf6D9rXvH8xm8JQ1Ja01h9QX8EzXldiszufYa4IFfKdLUKTTrnSFXLDkUEOTrZQ8Qg==" data-cf-beacon='{"version":"2024.11.0","token":"4c6229722a6346bc8eb5cb0e5eae5d41","server_timing":{"name":{"cfCacheStatus":true,"cfEdge":true,"cfExtPri":true,"cfL4":true,"cfOrigin":true,"cfSpeedBrain":true},"location_startswith":null}}' crossorigin="anonymous"></script>
